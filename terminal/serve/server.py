@@ -4575,6 +4575,7 @@ class Service:
         self.aliases: list[str] = []                  # #297: other names of the model (the config's `aliases`)
         self.strict_model: bool = os.environ.get("STRATA_STRICT_MODEL", "").strip().lower() in ("1", "true", "yes", "on")
         self.answer_room = True                       # 0.1.45: see ANSWER_ROOM_MIN_CAP (the config's "answer_room": false turns it off)
+        self.answer_room_cap: int | None = None       # hotrod-q4: the config's "answer_room_min_cap" overrides ANSWER_ROOM_MIN_CAP
         try:                                          # Inkling: one default thinking budget for every level (STRATA_INKLING_THINKING_BUDGET, tokens, 0 = none); None: by level
             env_budget = os.environ.get("STRATA_INKLING_THINKING_BUDGET", "").strip()
             self.inkling_thinking_budget = max(0, int(env_budget)) if env_budget else None
@@ -6460,7 +6461,7 @@ class Service:
         # (the request's or the answer room's) applies to every request: the parser reports the hidden block (`reasoning_now`)
         think_budget = thinking or self.inkling
         budget = self.reasoning_budget(sampling, announce=True) if think_budget else None
-        room_cap = INKLING_ROOM_MIN_CAP if self.inkling else ANSWER_ROOM_MIN_CAP     # Inkling: whatever max_tokens, the answer keeps its share
+        room_cap = INKLING_ROOM_MIN_CAP if self.inkling else (self.answer_room_cap or ANSWER_ROOM_MIN_CAP)     # Inkling: whatever max_tokens, the answer keeps its share
         if think_budget and not budget and self.answer_room and max_new and max_new >= room_cap:
             # 0.1.45: max_tokens counts the thinking too.  A client that caps the reply at 8192 (the desktop agent's
             # harness sends max_completion_tokens: 8192 on every request) and a task the model thinks long about got
@@ -10244,6 +10245,8 @@ def _main(argv=None, *, lifecycle_event=None, interrupt_exit_code: int = 0) -> i
         per_replica = requested if isinstance(requested, int) and not isinstance(requested, bool) and requested > 0 else 1
         svc.requested_slots = per_replica * len(groups) if groups else per_replica
     svc.answer_room = cfg.get("answer_room") is not False
+    if cfg.get("answer_room_min_cap"):                # hotrod-q4: lower the cap for harnesses that send small max_tokens (Hot Rod runs its agents at 800-900)
+        svc.answer_room_cap = max(1, int(cfg["answer_room_min_cap"]))
     if svc.inkling:                                     # #7043: a cap on the pictures the CPU picture reader gets (the reader the run config names, else CUDA and cpu), its own setting, 0 = off
         svc.inkling_cfg = cfg
         svc.inkling_cpu_pictures = inkling_kind.cpu_picture_reader(cfg)

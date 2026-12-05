@@ -4997,6 +4997,20 @@ class ThinkingBudget(unittest.TestCase):
                                                      "messages": [{"role": "user", "content": "2+2?"}]})
         self.assertEqual(len(self.engine.prompts), 3)              # thinking off: no budget, one prompt each
 
+    def test_the_answer_room_cap_lowers_for_small_harness_caps(self):
+        # hotrod-q4: the config's "answer_room_min_cap": 256 - agent harnesses that cap replies at 800 (Hot Rod's
+        # gauntlet sends 800-900) never reached the 1024 floor, so thinking ate the whole budget there.
+        self.engine.THOUGHT = "Let me think step by step about two plus two. " * 40
+        code, b = self.post("/v1/chat/completions", {"model": "m", "max_tokens": 800,
+                                                     "messages": [{"role": "user", "content": "2+2?"}]})
+        self.assertEqual(b["choices"][0]["finish_reason"], "length")     # the default floor 1024: no room yet
+        self.svc.answer_room_cap = 256                                   # what the run config's key sets
+        code, b = self.post("/v1/chat/completions", {"model": "m", "max_tokens": 800,
+                                                     "messages": [{"role": "user", "content": "2+2?"}]})
+        self.assertEqual(b["choices"][0]["message"]["content"], ThinkingEngine.ANSWER)
+        self.assertEqual(b["choices"][0]["finish_reason"], "stop")
+        self.svc.answer_room_cap = None
+
     def test_anthropic_thinking_budget_tokens_is_a_budget(self):
         """0.1.45: thinking {type: enabled, budget_tokens: N} closes the thinking after N tokens (it was only a level)."""
         from serve.server import REASONING_WRAP_UP
