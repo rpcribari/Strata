@@ -366,7 +366,7 @@ void kv_gather_q8_step(const int8_t* k_q, const int8_t* v_q, const uint16_t* k_s
     check("kv_gather_q8 launch");
 }
 
-#if !defined(__HIPCC__)
+#if !defined(__HIPCC__) || defined(STRATA_HIP_GFX906)   // graft: the HIP kernel variant exists above; gfx906 has no parity stub
 __global__ void kv_append_q8_indirect_kernel(const QsaAttnPools* __restrict__ pools_d,
                                              const int32_t* __restrict__ steps, int step_stride,
                                              const float* __restrict__ kcur, const float* __restrict__ vcur,
@@ -389,7 +389,7 @@ __global__ void kv_append_q8_indirect_kernel(const QsaAttnPools* __restrict__ po
 void kv_append_q8_indirect(const QsaAttnPools* pools_d, const int32_t* steps, int step_stride,
                            const float* kcur, const float* vcur, int cur_stride, int n_tokens,
                            const QsaShapes& s, void* stream) {
-#if !defined(__HIPCC__)
+#if !defined(__HIPCC__) || defined(STRATA_HIP_GFX906)   // graft: gfx906 has no parity stub; the indirect kernel above compiles as HIP
     validate(s, "kv_append_q8_indirect");
     if (n_tokens <= 0 || pools_d == nullptr) return;
     const dim3 grid((unsigned) s.n_head_kv, (unsigned) (s.head_dim / KV_Q8_GROUP), (unsigned) (2 * n_tokens));
