@@ -12552,7 +12552,14 @@ bool Prefill::lm_run(const std::vector<Seg>& segs, int depth, const std::vector<
                                      : (need_grp ? std::max(stage_grp(), 64) : std::max(STAGE, 32));
         const int stage_n = m.ring > 0 ? std::min(m.ring, want_stage) : (need_grp ? STAGE_GRP : STAGE);
         const int max_grp_exps = q4s_l ? kQ4sLmGroupMax : MMQ_GROUP;
+#if defined(STRATA_HIP_GFX906)
+        // gfx906: the ring cap below starves the MMQ grouped gather on MI50's small staging
+        // ring — prefill stages groups against slots that never get DMA'd and the gather reads
+        // stale expert weights (fluent-confabulation regression, Dec 23). Pre-74b5ae982 caps.
+        const int max_grp_staged = q4s_l ? std::max<int>(1, std::min<int>(kQ4sLmGroupMax, stage_n / 2)) : MMQ_GROUP;
+#else
         const int max_grp_staged = strata::core::lm_max_grp_staged(max_grp_exps, stage_n);
+#endif
         struct Entry { int32_t e, r0, nr; };
         std::vector<Entry> ents;
         for (int32_t e : uniq)
