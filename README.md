@@ -25,6 +25,38 @@ image.
 | context | 262 144 (int8 KV) | **1 048 576** (YaRN ×4, int8 KV) |
 | 440-tok essay wall (ms/tok) | — | 14.9 (Dec 24 AM) → **14.0** (Iridium) |
 
+<p align="center"><a href="docs/tuning/iridium-monitor.png"><img src="docs/tuning/iridium-monitor.png" alt="GOLEM live monitor: temps, clocks, power under real traffic" width="520"/></a><br>
+<sub>GOLEM under real traffic — note sclk holding its 925 MHz floor and the chassis fans doing the GPU's bidding (docs/tuning/).</sub></p>
+
+## Host services (install these before blaming the engine)
+
+Two systemd units make the numbers above reproducible — full docs in
+[`docs/tuning/`](docs/tuning/):
+
+1. **`mi50-tuning.service`** (oneshot, `WantedBy=multi-user.target`) —
+   re-applies the **PPTable profile** (`amd-tuning apply --profile
+   safe-mi50.yaml` on all four GPUs: Uclk capped at **1080 MHz**, 225 W power
+   limit pinned explicitly; the driver re-latches the factory PPTable at every
+   boot, so this is not optional) **and the DPM clock floor**
+   (`power_dpm_force_performance_level=high`, written only to devices matching
+   `0x66a1` — the MI50s — never the display card). Without the floor, mclk
+   oscillates 350↔1080 MHz between decode windows on bursty LLM traffic:
+   measured **+15 % decode** and variance killed. `high` here is a boost
+   policy, not a lock — sclk still idles at 925 MHz, 23–30 W per card.
+   (`pp_dpm_mclk` bitmask writes fail EINVAL on kernel 6.8; use the perf level
+   or `rocm-smi --setmclk`.)
+2. **`golem-fancontrol.service`** — GPU-temp-linked **chassis fans on the
+   motherboard's Super I/O headers** (ASRock Taichi's Nuvoton NCT6779 via
+   `nct6775`, `pwm4`+`pwm5` in lockstep after splitting the 0.7 A fans onto
+   their own headers — check your current ratings). The firmware reasserts
+   smart-fan mode on its own schedule, so the controller re-claims manual mode
+   every 5 s; dip-test your header mapping first and resolve hwmon dirs by
+   chip name, never `hwmonNN`. Curve: ≤40 °C floor → 85 °C full, ramps up
+   instantly, eases down. Why chassis fans at all: MI50 blowers dump every
+   watt into chassis air, so on a 4-card bank the *chassis* flow decides
+   sustained junction temps. Full writeup:
+   [docs/tuning/fan-control.md](docs/tuning/fan-control.md).
+
 ## What makes Iridium faster than r101 (each measured)
 
 1. **DPM clock floor (+15 % decode).** Bursty LLM traffic let amdgpu DPM drop

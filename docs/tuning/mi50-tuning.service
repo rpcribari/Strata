@@ -1,0 +1,20 @@
+# /etc/systemd/system/mi50-tuning.service
+[Unit]
+Description=Re-apply MI50 UCLK 1080 tuning profile (driver re-latches factory PPTable at boot)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/amd-tuning apply --gpu 0 --profile "/home/YOURUSER/AI Home/amd-tuning-profiles/safe-mi50.yaml"
+ExecStart=/usr/bin/amd-tuning apply --gpu 1 --profile "/home/YOURUSER/AI Home/amd-tuning-profiles/safe-mi50.yaml"
+ExecStart=/usr/bin/amd-tuning apply --gpu 2 --profile "/home/YOURUSER/AI Home/amd-tuning-profiles/safe-mi50.yaml"
+ExecStart=/usr/bin/amd-tuning apply --gpu 3 --profile "/home/YOURUSER/AI Home/amd-tuning-profiles/safe-mi50.yaml"
+# DPM clock floor (Dec 23): without this, mclk oscillates 350<->1080MHz between
+# decode windows on bursty LLM traffic; interleaved A/B measured +15% decode
+# (58.5 -> 68.3 t/s) and killed the variance. 'high' is a boost policy here:
+# sclk still drops to 925MHz at idle (23-30W per card, same as auto).
+# Targets MI50s only (device 0x66a1); never the NVIDIA display card (RTX 2070 SUPER, 0x1e84).
+ExecStart=/bin/sh -c 'for d in /sys/class/drm/card*/device; do [ "$$(cat $$d/device 2>/dev/null)" = "0x66a1" ] && echo high > $$d/power_dpm_force_performance_level; done; true'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

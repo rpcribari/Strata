@@ -1,0 +1,13 @@
+# /etc/systemd/system/golem-fancontrol.service
+[Unit]
+Description=GOLEM GPU-temp-linked chassis fan control (nct6779 pwm4)
+After=multi-user.target
+
+[Service]
+ExecStart="/home/rpcribari/AI Home/golem-fancontrol/gpu-fancontrol.sh"
+Restart=always
+RestartSec=5
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target
