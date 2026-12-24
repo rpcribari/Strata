@@ -16,7 +16,7 @@ image.
 > gfx906 ~40 %, and the v0.2.29 graft rebase (Dec 23) was tried and **abandoned**
 > — it produced nonsense output. This frozen lineage is the build.
 
-**Verified on GOLEM (4× MI50 32 GB, Threadripper 2990WX, 250 GB RAM):**
+**Verified on GOLEM (4× MI50 32 GB, Threadripper 2990WX, 128 GB RAM):**
 
 | probe | r101 (Dec 8) | Iridium (Dec 24) |
 |---|---|---|
@@ -25,8 +25,8 @@ image.
 | context | 262 144 (int8 KV) | **1 048 576** (YaRN ×4, int8 KV) |
 | 440-tok essay wall (ms/tok) | — | 14.9 (Dec 24 AM) → **14.0** (Iridium) |
 
-<p align="center"><a href="docs/tuning/iridium-monitor.png"><img src="docs/tuning/iridium-monitor.png" alt="GOLEM live monitor: temps, clocks, power under real traffic" width="520"/></a><br>
-<sub>GOLEM under real traffic — note sclk holding its 925 MHz floor and the chassis fans doing the GPU's bidding (docs/tuning/).</sub></p>
+<p align="center"><a href="docs/tuning/iridium-monitor.png"><img src="docs/tuning/iridium-monitor.png" alt="GOLEM live monitor under real traffic: 102.8 t/s decode, 1940 t/s prefill, 72C max junction, 507 W, 69/126 GB RAM" width="520"/></a><br>
+<sub>GOLEM under real traffic (Dec 24): 102.8 t/s decode mid-generation on a reasoning stream, 72 °C hottest junction with the chassis fans on the GPU-temp loop below, 507 W of 900 W, 69 GB RAM working set.</sub></p>
 
 ## Host services (install these before blaming the engine)
 
@@ -87,8 +87,11 @@ Two systemd units make the numbers above reproducible — full docs in
 
 - **4× gfx906** datacenter cards (MI50 32 GB; MI60/VII should work, untested).
   Config assumes ≥ 96 GiB aggregate VRAM and the full model HBM-resident.
-- **~250 GB system RAM.** Working set: expert arena + ~3–4 GiB engine runtime
-  + pinned KV (budget for 1M ctx int8 KV before copying our flags).
+- **128 GB system RAM** (since Dec 2026 — half the DIMMs were donated to the
+  sibling rigs Frankie and the gaming rig; this build used to be documented at
+  250 GB). Live working set on the full model: ~69 GB (expert arena + engine
+  runtime + pinned KV at 1M ctx int8). Budget accordingly before copying our
+  flags; the model itself is HBM-resident and does not grow with RAM.
 - **PPTable + memory-clock cap applied first.** Cards run a PPTable with the
   memory clock hard-capped at 1080 MHz (stability ceiling on used HBM2). No
   sub-timing tightening. Without proper PPTable/clocks expect lower numbers
