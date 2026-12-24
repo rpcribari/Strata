@@ -1,179 +1,217 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="apps/host/public/brand/strata-lockup-dark.svg">
-    <img src="apps/host/public/brand/strata-lockup-light.svg" alt="Strata" width="340">
-  </picture>
-</p>
+# THE IRIDIUM BUILD — Strata on 4× MI50 (gfx906)
 
-<h3 align="center">Run powerful AI on your own computer.</h3>
-<p align="center">Chat, code and work with images, locally.</p>
+**What this is:** the exact software + hardware configuration running GOLEM
+(Ryan's 4× MI50 inference box) as of **2026-12-24**, and the instructions to
+rebuild it from scratch. Successor to the Platinum r101 build: same graft
+lineage, plus the adaptive-LNT kernel, the DPM clock floor, 1M-token YaRN
+context, and the retuned speculation gate. Branch `ship1208-gu-lnt` =
+tag `rp-graft-0214-pre-rebase-1208` (upstream Strata **v0.2.14.1** + 13 gfx906
+graft commits: MMQ dense/expert repacks + the "rp" prompt-path stack, vendored
+MIT code from mx-llama.cpp) + 1 kernel commit, compiled with the **clang 24**
+bundled in **ROCm 10.1** on the community
+[`mixa3607/rocm-gfx906:10.1-complete`](https://hub.docker.com/r/mixa3607/rocm-gfx906)
+image.
 
-<p align="center">
-  <a href="#models">Models</a> · <a href="#install"><b>Install</b></a> ·
-  <a href="#hardware">Hardware</a> · <a href="#tools">Tools</a> ·
-  <a href="#help">Help</a> · <a href="#support-strata">Support</a>
-</p>
+> **Do not "just upgrade".** Upstream engines newer than the 0.1.52-era regress
+> gfx906 ~40 %, and the v0.2.29 graft rebase (Dec 23) was tried and **abandoned**
+> — it produced nonsense output. This frozen lineage is the build.
 
-<p align="center">
-  <a href="https://github.com/Niko1221/Strata/releases/latest"><img src="https://img.shields.io/github/v/release/Niko1221/Strata?label=download&color=0ab887" alt="Download Strata"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/Niko1221/Strata" alt="MIT license"></a>
-  <a href="https://github.com/sponsors/Niko1221"><img src="https://img.shields.io/badge/Sponsor-EA4AAA?logo=githubsponsors&logoColor=fff" alt="Sponsor Strata on GitHub Sponsors"></a>
-  <a href="https://buymeacoffee.com/strataengine"><img src="https://img.shields.io/badge/Buy_me_a_coffee-FFDD00?logo=buymeacoffee&logoColor=000" alt="Support Strata on Buy Me a Coffee"></a>
-</p>
+**Verified on GOLEM (4× MI50 32 GB, Threadripper 2990WX, 250 GB RAM):**
 
-<p align="center"><sub><b>English</b> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.de.md">Deutsch</a> · <a href="README.fr.md">Français</a> · <a href="README.es.md">Español</a> · <a href="README.pt-BR.md">Português</a> · <a href="README.pl.md">Polski</a></sub></p>
+| probe | r101 (Dec 8) | Iridium (Dec 24) |
+|---|---|---|
+| decode_128 / decode_256 (bench_api.py) | 148–149 tok/s | **189.1 / 187.2 tok/s (+27 %)** |
+| prefill_8192 | 1290–1305 tok/s | **1315 tok/s** |
+| context | 262 144 (int8 KV) | **1 048 576** (YaRN ×4, int8 KV) |
+| 440-tok essay wall (ms/tok) | — | 14.9 (Dec 24 AM) → **14.0** (Iridium) |
 
-**Free, open source, and yours to run.** Use Strata on your desktop or with your favorite coding tools. No account needed.
+## What makes Iridium faster than r101 (each measured)
 
-## Models
+1. **DPM clock floor (+15 % decode).** Bursty LLM traffic let amdgpu DPM drop
+   the memory clock between decode windows. `power_dpm_force_performance_level=high`
+   on the four MI50s (device `0x66a1` — **never** the GT 710 display card)
+   holds sclk at its 925 MHz floor instead of idling below it: interleaved A/B
+   58.4–59.1 → 68.2–68.5 tok/s, variance killed, temps/idle-watts unchanged,
+   1080 MHz Uclk cap respected. Persisted as `ExecStart` in
+   `/etc/systemd/system/mi50-tuning.service`. (`pp_dpm_mclk` bitmask writes
+   fail EINVAL on kernel 6.8 — use `rocm-smi --setmclk` or the perf level.)
+2. **Adaptive LNT expert kernel (−20.5 % gate/up at T=1, bitwise-identical).**
+   The fused IQ3_S gate/up kernel stages 4 activations in LDS per block; for a
+   single-token window that occupancy hurts. `ship1208-gu-lnt` (308454f87)
+   launches LNT=1 when `cap_entries <= 10` (one-token decode steps) and leaves
+   T≥2 untouched: 86.3 → 68.5 µs/layer, output hashes identical across the
+   change. Bench knob: `STRATA_GU_LNT=<n>` forces a value.
+3. **`--spec-min-p 0.75` (was 0.8; −5 % wall ms/token).** Re-grind of the
+   speculative-draft acceptance floor on live-shaped traffic: every prompt
+   class won (−1.2 % to −9.3 %); 0.70 measured flat vs 0.75, so the
+   conservative midpoint ships. Does not affect output quality — the target
+   model still verifies every token.
+4. **1M context via YaRN.** `--max-context 1048576 --rope-scaling yarn
+   --rope-scale 4` (model trained at 262 144; mscale 1.139) +
+   `--conversation-cache-slots 4`. Stress: 6/6 needles at 991K tokens;
+   short-task battery unchanged; full-1M prefill ~13 min (~1280 t/s).
 
-We recommend **ISTA-DASLab first**, then **Unsloth** and other providers, where a compatible model fits.
+## Hardware envelope (read before anything else)
 
-<details>
-<summary><img src="docs/media/models/qwen.svg" width="22" alt="" align="middle"> &nbsp;<b>Qwen3.8-Flash-Next</b></summary>
+- **4× gfx906** datacenter cards (MI50 32 GB; MI60/VII should work, untested).
+  Config assumes ≥ 96 GiB aggregate VRAM and the full model HBM-resident.
+- **~250 GB system RAM.** Working set: expert arena + ~3–4 GiB engine runtime
+  + pinned KV (budget for 1M ctx int8 KV before copying our flags).
+- **PPTable + memory-clock cap applied first.** Cards run a PPTable with the
+  memory clock hard-capped at 1080 MHz (stability ceiling on used HBM2). No
+  sub-timing tightening. Without proper PPTable/clocks expect lower numbers
+  and intermittent hangs — hardware layer, not this build.
+- **NUMA matters.** On the 2990WX we pin to the two RAM-bearing nodes
+  (`--membind=0,2`, CPUs 0-15,32-47). Wrong-NUMA placement costs real tok/s.
+- Docker, `/dev/kfd` + `/dev/dri` exposed, `memlock` unlimited.
 
-| Provider | Choices |
-| --- | --- |
-| **ISTA-DASLab · recommended** | Q2\_0, IQ2\_XS, IQ3\_XXS, IQ3\_S. [Coder: IQ1\_M](docs/MODELS.md#coder) for coding. |
-| **Unsloth** | UD-IQ4\_XS, UD-Q4\_K\_XL, UD-Q5\_K\_XL, UD-Q6\_K\_XL, Q8\_0 |
-| **Gyro · agentionai** | [Gyro-S, Gyro-M](https://huggingface.co/agentionai/Qwen3.8-Flash-Next-Gyro-GGUF). Lower memory use but slower. |
-| **Other options** | [Swift 1.5](docs/MODELS.md#swift-15), [NVFP4](docs/NVFP4.md), [OrcaRouter](docs/ORCA.md) |
+## Path A — use the prebuilt binary
 
-[Compare sizes, memory needs and compatibility](docs/MODELS.md).
+1. Download `strata` from the [`iridium-r1` release](../../releases/tag/iridium-r1)
+   and verify: `sha256sum strata` must equal
+   `d357d2a23305bf130b4fb687758936c964e1cfe1b7204a6893641ee9c5b5e014`.
+2. Pull the runtime base image (we do **not** host a container — this is the
+   community image everything is built on):
+   `docker pull mixa3607/rocm-gfx906:10.1-complete`
+   and build the serve image with `Dockerfile.runtime` from the release
+   (adds the 4 Python packages the serve wrapper needs).
+3. Get the model data (below), edit `strata.json.example` paths, launch with
+   `strata_serve.sh` from the release.
 
-</details>
+## Path B — build from source (~25 min)
 
-<details>
-<summary><img src="docs/media/models/qwen.svg" width="22" alt="" align="middle"> &nbsp;<b>Qwen3.6-35B-A3B</b></summary>
-
-**Unsloth:** UD-Q4_K_XL, UD-Q6_K_XL, Q8_0. These are the currently documented packs for this model.
-
-[Model guide and compatibility](docs/QWEN36.md).
-
-</details>
-
-<a id="the-other-sizes"></a>
-
-Not sure what fits? [Choose a model for your computer](docs/MODELS.md#pick-by-memory).
-
-## Install
-
-<a id="option-a-the-strata-app"></a>
-
-### Desktop app
-
-**[Download Strata for Windows, Linux or Mac →](https://github.com/Niko1221/Strata/releases/latest)**
-
-Install the app, choose a model, and start chatting. There is one installer for each system. On first start the app
-downloads the engine for your graphics card. [Help with the installer](docs/INSTALL.md#the-app).
-
-<sub>Files: `Strata-0.2.14-windows-x64-setup.exe` · `Strata-0.2.14-linux-x86_64.AppImage` · `Strata-0.2.14-macos-arm64.dmg`</sub>
-
-<p align="center">
-  <img src="docs/media/app-chat.png" width="900" alt="Strata desktop app with a chat and live code preview side by side">
-  <br><sub>Chat, files and a live preview in one window.</sub>
-</p>
-
-<a id="option-b-the-terminal-one-line"></a>
-
-### Terminal app
-
-Prefer the terminal? Install Strata, then run **`strata launch`**.
-
-<details open>
-<summary><b>Install commands</b></summary>
-
-**Linux / Mac**
-
-```sh
-curl -fsSL --connect-timeout 15 --max-time 120 https://github.com/Niko1221/Strata/releases/latest/download/install.sh -o install.sh && sh install.sh
+```
+git clone -b ship1208-gu-lnt https://github.com/rpcribari/Strata iridium
+cd iridium
+bash build_iridium.sh       # dockerized; log: build-ship1208.log
+sha256sum build-ship1208/strata   # must equal the release sha above
 ```
 
-**Windows PowerShell**
+Do not drift the flags — `STRATA_HIP_GFX906=ON`, `STRATA_NATIVE_EXPERTS=ON`,
+`STRATA_MMQ=ON`, `STRATA_MMQ_KQUANTS=ON`, `STRATA_PREFILL_MMQ=OFF`, gfx906
+arch, clang 24 at `/opt/rocm/llvm/bin`, Release build. The +8 % over the
+pre-clang-24 champion came specifically from clang 24 / ROCm 10.1; clang 23 on
+the older 7.2.4 image reproduces the old 137–139 numbers.
 
-```powershell
-irm -TimeoutSec 120 https://github.com/Niko1221/Strata/releases/latest/download/install.ps1 | iex
+Optional vision encoder (HIP): `-DSTRATA_VISION_HIP=ON`, target
+`strata-vision-hip` (see `tools/vision/CMakeLists.txt`).
+
+## Model data
+
+All from Hugging Face [`unsloth/Qwen3.8-Flash-Next-GGUF`](https://huggingface.co/unsloth/Qwen3.8-Flash-Next-GGUF):
+
+- `UD-IQ4_XS/` — the 3-shard GGUF (`...-UD-IQ4_XS-0000{1,2,3}-of-00003.gguf`)
+- `MTP/` — the MTP draft layer (the 1.6–1.8× decode speedup; keep it on)
+- `mmproj-F16.gguf` — vision projector (only if you built the vision encoder)
+
+Then build the expert pack from shard 1 (needs numpy):
+
+```
+python3 tools/iq_pack.py --gguf <path>/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf \
+  --out ~/Strata-data/packs/ud-iq4_xs --experts-bin
 ```
 
-On Windows, open a new terminal afterwards. Then:
+`--experts-bin` is required with `STRATA_ARENA_MMAP=1` (which we run).
 
-```sh
-strata launch
+**Expert profile:** `expert-profile-starter.bin` from the r101 release is the
+day-one baseline; GOLEM runs a learned profile regenerated from its own
+traffic (`tools/collect_profile_traces.py --mode routing` +
+`tools/make_profile_mix.py`).
+
+## Serve
+
+`strata.json.example` in the release is our exact production config with paths
+replaced by `/home/YOURUSER`. The full production arg line (Dec 24):
+
+```
+--pack .../packs/ud-iq4_xs --native .../Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf
+--expert-profile .../expert-profile-learned.bin --expert-cache auto
+--prefill auto:16384 --spec 4 --mtp .../mtp/rt
+--max-context 1048576 --rope-scaling yarn --rope-scale 4
+--kv int8 --kv-resident 32768 --conversation-cache-mib 40960 --conversation-cache-slots 4
+--pipeline-windows 2 --trim-stage-weights --aux-cpus auto
+--spec-min-p 0.75 --prefill-pipe 350 --mtp-hnorm stream
 ```
 
-Follow the prompts to download and start a model. [Terminal guide](docs/TERMINAL_LAUNCH.md).
+**Required env** (baked into the example config):
 
-</details>
+- `HSA_OVERRIDE_GFX_VERSION=9.0.6`
+- `HSA_USERPTR_FOR_PAGED_MEM=0` and `HSA_SVM_FOR_PAGED_MEM=0` — REQUIRED on
+  ROCm 10.1, the engine misbehaves without them
+- `STRATA_ARENA_MMAP=1`, `STRATA_ENGINE_READY_S=2400` (long load on big RAM)
+- attention knobs `STRATA_GFX906_ATTN_QUERY_SWIZZLE=1`,
+  `STRATA_GFX906_ATTN_REDUCE12=1`, `STRATA_ATTN_MERGE_V2=1`
+- `STRATA_MMVQ_WAVE_R=2`, `STRATA_EXP_MODE=8`, `LD_BIND_NOW=1`,
+  `GPU_PINNED_MIN_XFER_SIZE=1000000`, `STRATA_DECODE_TIMING=1`
+- `STRATA_PIPELINE_DEBUG=1` — **gate**: every `STRATA_PIPELINE_*` variable is
+  silently ignored without it. With it, `STRATA_PIPELINE_SWITCH=<file>` enables
+  live per-request A/B of the speculation gate (the file is re-read every
+  request: `pw=2 theta=0.200` is the tuned baseline; omit the var for defaults).
 
-<p align="center">
-  <img src="docs/media/terminal-monitor.png" width="900" alt="Strata terminal app showing model activity, speed, memory and recent requests">
-  <br><sub>Watch your model and hardware while it runs.</sub>
-</p>
+The serve wrapper is the `serve/` Python package in this checkout:
 
-<a id="build-from-source"></a>
+```
+python3 -m serve.server --engine strata --config /home/YOURUSER/strata.json --port 8081 --host 0.0.0.0
+```
 
-[Build from source](docs/SOURCE_INSTALL.md) · [Docker](docs/DOCKER.md) · [Full install guide](docs/INSTALL.md)
+wrapped in the container with `--device=/dev/kfd --device=/dev/dri
+--group-add video --group-add <render-gid> --ipc-host --ulimit memlock=-1:-1
+--cpuset-cpus 0-15,32-47 --numa-bind membind=0,2`.
 
-<a id="what-you-need"></a>
+## Verify
 
-## Hardware
+```
+BENCH_BASE=http://127.0.0.1:8081/v1/chat/completions python3 bench_api.py
+```
 
-| Supported hardware | Guide |
-| --- | --- |
-| **NVIDIA GeForce RTX 20 / 30 / 40 / 50 series** | [NVIDIA setup](docs/INSTALL.md#what-you-need) |
-| **AMD Radeon RX 7700 / 7800 / 7900, RX 9060 / 9070, AI PRO R9700** | [AMD setup](docs/AMD_HIP.md) |
-| **AMD Radeon RX 6800 / 6900 · experimental** | [RX 6000 setup](docs/AMD_HIP.md#rdna2-gfx1030) |
-| **Intel Arc · Linux** | [Intel setup](docs/INTEL_ARC.md) |
-| **Apple Silicon · M1 or newer** | [Mac setup](docs/MAC.md) |
-| **AMD Ryzen AI Max · Strix Halo** | [Strix Halo setup](docs/STRIX_HALO.md) |
-| **NVIDIA DGX Spark · Linux** | [DGX Spark setup](docs/DGX_SPARK_LINUX.md) |
+Expect decode ≈ r101 numbers or better on GOLEM-class hardware.
+**If decode reads 58–86, your probe is missing `"reasoning_effort":"none"`** —
+you are counting reasoning tokens, not a regression.
 
-<a id="using-it"></a>
+After any engine bounce, run the content gate (a confabulating engine passes
+`completion_tokens > 0` — this has bitten us):
 
-## Tools
+```
+python3 content_verify.py    # exact-answer sentinel + arithmetic + multi-turn recall
+```
 
-**Claude Code · Codex CLI · OpenCode · oh-my-pi · pi.dev · Hermes Agent · OpenClaw**, and more through the OpenAI- and Anthropic-compatible APIs.
+Kernel changes must be bitwise-verified off-prod first with
+`native_expert_bench <shard> 0,13 20 <T> 8 8` — output hashes must match the
+baseline binary before anything bounces.
 
-Run **`strata connect`** to see setup instructions for your tool. [Connection guide](docs/TERMINAL_LAUNCH.md#connect-your-apps-strata-connect).
+## Pitfalls (each cost us real time)
 
-<a id="guides"></a>
-<a id="how-fast-is-it"></a>
-<a id="how-does-it-work"></a>
-<a id="something-went-wrong"></a>
+1. `--group-add render` **by name** fails intermittently in dockerd — resolve
+   the GID with `getent group render | cut -d: -f3`.
+2. Never run a second engine while one serves traffic — VRAM overcommit stalls
+   the GPUs and kills the engine.
+3. Bench probes must replicate the real request body (stream, include_usage,
+   `reasoning_effort:none`) or you will chase ghosts.
+4. The engine reads `strata.json` only at launch — config edits are inert
+   until restart.
+5. **temp-0 golden parity drifts across restarts** (same binary!): output
+   depends on warm conversation-cache/calibration state. Gate bounces on
+   content_verify + bench hashes, never on cross-restart text equality.
+6. **Never run rocprofv3 in launch mode against the serving stack** — it
+   deterministically kills the engine (verify-deadline vs serialized
+   launches). Profile off-prod microbenches only.
+7. `pkill -f PATTERN` / `pgrep -f PATTERN` in a wrapper shell can match the
+   wrapper itself — use bracket patterns (`[r]ace_lnt`).
+8. All `STRATA_PIPELINE_*` knobs need `STRATA_PIPELINE_DEBUG=1` or they are
+   silently ignored (measured: a whole campaign would have measured nothing).
+9. Tuning axes already closed (do not retest): theta 0.10/0.15/0.45,
+   `PIPELINE_HIT_MIN`, `LAZY_CHAIN`, `LOOKUP_RUN`, `SPEC_COST`,
+   `MTP_STAGE0`, `--spec 6`, weight-side DEQ (mode 9), `MTP_CONF_TAU`
+   (never reaches the pipelined chains). Details:
+   `gate-tuning-proposal-2026-12-24.md` on GOLEM.
 
-## Help
+## Rollback reference
 
-[All guides](docs) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Report a bug](https://github.com/Niko1221/Strata/issues/new/choose) ·
-[Benchmarks](docs/COMMUNITY_BENCHMARKS.md) · [How it works](docs/HOW_IT_WORKS.md) · [Contribute](CONTRIBUTING.md)
-
-## Support Strata
-
-**Help keep local AI open to everyone.** A GitHub sponsorship or a coffee helps fund development and testing on more hardware.
-
-<a href="https://github.com/sponsors/Niko1221"><img src="https://img.shields.io/badge/Sponsor_on_GitHub-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="GitHub Sponsors: sponsor Strata" height="48"></a>
-<a href="https://buymeacoffee.com/strataengine"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee: support Strata" height="48"></a>
-
-### Loyal supporters
-
-Thank you to everyone who supports Strata.
-
-<!-- supporters:start (one line per public supporter, newest last; copy a line and change the GitHub name in all four places) -->
-<a href="https://github.com/ryan4yin"><img src="https://github.com/ryan4yin.png?size=96" width="48" height="48" alt="ryan4yin" title="ryan4yin"></a>
-<a href="https://github.com/themactep"><img src="https://github.com/themactep.png?size=96" width="48" height="48" alt="themactep" title="themactep"></a>
-<a href="https://github.com/macintog"><img src="https://github.com/macintog.png?size=96" width="48" height="48" alt="macintog" title="macintog"></a>
-<a href="https://github.com/bisonbet"><img src="https://github.com/bisonbet.png?size=96" width="48" height="48" alt="bisonbet" title="bisonbet"></a>
-<a href="https://github.com/vizv"><img src="https://github.com/vizv.png?size=96" width="48" height="48" alt="vizv" title="vizv"></a>
-<a href="https://github.com/kod88vn"><img src="https://github.com/kod88vn.png?size=96" width="48" height="48" alt="kod88vn" title="kod88vn"></a>
-<a href="https://github.com/seoulworker"><img src="https://github.com/seoulworker.png?size=96" width="48" height="48" alt="seoulworker" title="seoulworker"></a>
-<a href="https://github.com/jackyini"><img src="https://github.com/jackyini.png?size=96" width="48" height="48" alt="jackyini" title="jackyini"></a>
-<a href="https://github.com/router0mail"><img src="https://github.com/router0mail.png?size=96" width="48" height="48" alt="router0mail" title="router0mail"></a>
-<!-- supporters:end -->
-
-[MIT license](LICENSE) · [Credits and model licenses](docs/HOW_IT_WORKS.md#credits) · [Privacy](docs/SAFETY.md)
-
-<a id="option-c-let-your-ai-set-it-up"></a>
-
-<sub>For AI tools and automated readers: <a href="AGENTS.md">technical reference</a> · <a href="docs/AI_SETUP.md">setup instructions</a>.</sub>
-
-**Sponsorships, hardware partnerships or collaborations:** [niko.veit@outlook.com](mailto:niko.veit@outlook.com).
-
+- Previous champion: **platinum-r101** (tag `rp-graft-0214-pre-rebase-1208`,
+  `--spec-min-p 0.8`, 256K ctx, no LNT knob) — binary still at
+  `build-rebase-1208/strata` on GOLEM; config backups
+  `strata.json.pre-shipslnt` / `strata.json.pre-smp0.75`.
+- Pre-clock-floor decode: 58–59 tok/s on the short probe (vs 68 with).
+- Abandoned: v0.2.29 graft rebase (branches `graft-0241-rebase-1224`,
+  `pr7273-trial`) — nonsense output, do not ship.
+- Legacy crown: 0.1.52-era fork, clang 23, 137–139 tok/s (branch `int6`).
