@@ -115,6 +115,14 @@ inline hipError_t strata_device_get_attribute(int* v, hipDeviceAttribute_t a, in
 #define cudaMemcpyPeerAsync hipMemcpyPeerAsync
 #define cudaMemcpyPeer hipMemcpyPeer
 #define cudaMemcpy2DAsync hipMemcpy2DAsync
+// 0.2.41 dflash2/conversation_snapshot/moe_fused_iq: pointer-attribute probes (graft compat aliases).
+// Upstream guards them with STRATA_USE_HIP, which the gfx906 compat build does not define - it aliases.
+// Enum values match HIP 1:1 (hipMemoryTypeHost/Device/Managed).
+#define cudaPointerAttributes hipPointerAttribute_t
+#define cudaPointerGetAttributes hipPointerGetAttributes
+#define cudaMemoryTypeHost hipMemoryTypeHost
+#define cudaMemoryTypeDevice hipMemoryTypeDevice
+#define cudaMemoryTypeManaged hipMemoryTypeManaged
 #define cudaMemset hipMemset
 #define cudaMemsetAsync hipMemsetAsync
 #define cudaMemset2DAsync hipMemset2DAsync
