@@ -9924,7 +9924,20 @@ void native_expert_grouped(const NativeExpertLayout& L, const unsigned long long
             case 20: STRATA_GU_FUSED_PDL(20); break;
             case 21: {
                 static const bool wide = env_on("STRATA_AD102_IQ_GU512");
+                // STRATA_GU_LNT: token-staging depth for the fused IQ3_S gu kernel (default LDS_NT=4). Smaller LNT
+                // shrinks dynamic LDS (11.5 KB -> 2.9 KB at LNT=1) for more resident blocks; each token is still
+                // staged and processed exactly once per c0 chunk, so results are bitwise unchanged.
+                static const int lnt = [] { const char* v = std::getenv("STRATA_GU_LNT"); return v && v[0] ? std::atoi(v) : 0; }();
+                // Adaptive: single-token windows (cap_entries <= 10, the same T=1 proxy the Blackwell branch above
+                // uses - T=1 gives exactly K entries, T>=2 gives >=2K) win ~15-20% at LNT=1 (bitwise identical -
+                // bench hashes match, race_lnt3.out Dec 24); multi-entry groups pay extra staging rounds there,
+                // so LNT=1 only for the single-token case.
+                const int eff_lnt = lnt != 0 ? lnt : (cap_entries <= 10 ? 1 : 0);
                 if (wide && L.n_embd == 2048) STRATA_GU_FUSED_PDL_512(21);
+                else if (eff_lnt == 1) { const size_t s1 = (size_t) 1 * (L.n_embd / 32) * sizeof(block_q8_1); launch_pdl(native_gu_fused_kernel<21, 256, false, false, false, 1>, gl, dim3(256), s1, s, grp_ptr, grp_start, n_groups, ent_tok, X, L, hq, (const int32_t*) nullptr); }
+                else if (lnt == 2) { const size_t s2 = (size_t) 2 * (L.n_embd / 32) * sizeof(block_q8_1); launch_pdl(native_gu_fused_kernel<21, 256, false, false, false, 2>, gl, dim3(256), s2, s, grp_ptr, grp_start, n_groups, ent_tok, X, L, hq, (const int32_t*) nullptr); }
+                else if (lnt == 6) { const size_t s6 = (size_t) 6 * (L.n_embd / 32) * sizeof(block_q8_1); launch_pdl(native_gu_fused_kernel<21, 256, false, false, false, 6>, gl, dim3(256), s6, s, grp_ptr, grp_start, n_groups, ent_tok, X, L, hq, (const int32_t*) nullptr); }
+                else if (lnt == 8) { const size_t s8 = (size_t) 8 * (L.n_embd / 32) * sizeof(block_q8_1); launch_pdl(native_gu_fused_kernel<21, 256, false, false, false, 8>, gl, dim3(256), s8, s, grp_ptr, grp_start, n_groups, ent_tok, X, L, hq, (const int32_t*) nullptr); }
                 else STRATA_GU_FUSED_IQ(21);
                 break;
             }
