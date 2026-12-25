@@ -140,6 +140,8 @@ void iota(int32_t* dst, int64_t n, void* stream);
 
 /// y[i] = float(x[i]) for FP16 bits x.
 void f16_to_f32(const uint16_t* x, float* y, int64_t n, void* stream);
+/// y[i] = float(x[i]) for BF16 bits x (the new engine's BF16-floor activations; exact by shift).
+void bf16_to_f32(const uint16_t* x, float* y, int64_t n, void* stream);
 /// dst = {0, rows} (the bounds of one matrix; dst on the device).
 void set_bounds(int32_t* dst, int32_t rows, void* stream);
 

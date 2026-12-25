@@ -9,6 +9,7 @@ BUILD=build-graft
 exec >>"$SRC/$BUILD.log" 2>&1
 echo "=== graft build start $(date)"
 docker run --rm \
+  --cpuset-cpus 16-31,48-63 \
   -v "$SRC:$SRC" \
   -w "$SRC" \
   -e ROCM_PATH=/opt/rocm -e HIP_PATH=/opt/rocm \
