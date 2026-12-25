@@ -4874,13 +4874,15 @@ bool native_proj(Gemm& gm, const core::WeightRef* w, const uint16_t* X, float* Y
         std::fprintf(stderr, "rp dbg: native_proj %s type %d [N %lld K %lld] T %lld\n", name.c_str(),
                      (int) w->native_type, (long long) w->ne1, (long long) w->ne0, (long long) T); }
     // STRATA_DENSE_MMQ_SKIP=a,b,...: projections whose name holds one of these stay on the FP16 path under
-    // STRATA_DENSE_MMQ=1.  Default attn_k.,attn_v.: the K/V the decode reads, written from int8-rounded activations,
+    // STRATA_DENSE_MMQ=1.  Default attn_k.,attn_v.,attn_qkv.: the K/V the decode reads, written from int8-rounded activations,
     // cost the MTP drafts' acceptance (32K, IQ3_S: 72.7% -> 69.2%, decode -6%); on FP16 it is back (72.7%) for ~0.4%
-    // of the prompt gain, and the prompt logits' KL to the FP16 path halves.  STRATA_DENSE_MMQ_SKIP= (empty): none.
+    // of the prompt gain, and the prompt logits' KL to the FP16 path halves.  attn_qkv. joined the default for
+    // Qwen4 GDN packs: the fused QKV writes K/V too (measured Dec 25: without it tokens/window 3.37 -> 2.82,
+    // decode 142 -> 120 t/s; with it, full parity and 95.9% acceptance).  STRATA_DENSE_MMQ_SKIP= (empty): none.
     static const std::vector<std::string> skip = [] {
         std::vector<std::string> v;
         const char* e = std::getenv("STRATA_DENSE_MMQ_SKIP");
-        if (!e) return std::vector<std::string>{"attn_k.", "attn_v."};
+        if (!e) return std::vector<std::string>{"attn_k.", "attn_v.", "attn_qkv."};
         if (e)
             for (std::string s = e; !s.empty();) {
                 const size_t c = s.find(',');
