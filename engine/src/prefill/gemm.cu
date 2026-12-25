@@ -2102,9 +2102,9 @@ bool Gemm::native_mmq(const uint16_t* X, int type, const void* W, float* Y, int6
                          type, (long long) N, (long long) K, (int) enabled, (int) dense_mmq_on_, (int) mmq_failed_,
                          (int) mmq::built());
     }
-    // gfx906 rp port: the activation image's dtype follows the lane - FP16 bits on the F16 fast lane,
-    // BF16 bits on the floor (the old engine's image was always FP16, which is why the vendored
-    // f16_to_f32 alone was right there).  Pick the exact converter per mode.
+    // gfx906 rp port: the 16-bit activation image is FP16 in BOTH engines and BOTH modes (the old engine
+    // always; the new engine's floor too - proven by the stack's healthy F16-off runs on v0.2.43, which
+    // read it with f16_to_f32).  STRATA_HIP_PROMPT_F16 changes the GEMM in/out dtype, not the image.
     // (Dense MMQ only runs on the native()/GGUF entry: with the lane on, dense projections take the
     // w16 F16 cache and never reach here.)
     if (!enabled || !dense_mmq_on_ || mmq_failed_ || !mmq::built() || !mmq::fits(type, N)) return false;
@@ -2178,8 +2178,7 @@ bool Gemm::native_mmq(const uint16_t* X, int type, const void* W, float* Y, int6
 
     for (int64_t r0 = 0; r0 < T; r0 += R) {
         const int64_t rows = (T - r0 < R) ? T - r0 : R;
-        if (f16_io_) mmq::f16_to_f32(X + r0 * K, xf, rows * K, stream_);
-        else mmq::bf16_to_f32(X + r0 * K, xf, rows * K, stream_);
+        mmq::f16_to_f32(X + r0 * K, xf, rows * K, stream_);
         mmq::quantize(xf, nullptr, xq, type, K, K, rows, stream_);
         mmq::set_bounds(bounds, (int32_t) rows, stream_);
         mmq::Product p;
