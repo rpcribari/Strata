@@ -1140,6 +1140,8 @@ Gemm::~Gemm() {
 
 bool Gemm::init_external(void* stream, uint16_t* scratch, int64_t scratch_elems, void* workspace, size_t ws_bytes,
                          std::string& err) {
+    if (std::getenv("STRATA_RP_DEBUG") != nullptr)   // port debug: birth check of the dense_mmq flag
+        std::fprintf(stderr, "rp dbg: gemm init_external this %p dense_mmq_on_ %d\n", (void*) this, (int) dense_mmq_on_);
     cublasHandle_t h = nullptr;
     if (const cublasStatus_t s = cublasCreate(&h); s != CUBLAS_STATUS_SUCCESS) {
         err = "prefill gemm: cublasCreate: cuBLAS status " + std::to_string((int) s);
@@ -2927,7 +2929,7 @@ bool Gemm::bf16_out(const uint16_t* X, const uint16_t* W, uint16_t* Y_bf16, int6
 #if defined(__HIPCC__)
     if (T <= 0 || N <= 0 || K <= 0 || !X || !W || !Y_bf16 || f16_io_ || !strata::core::r9700_pf_fast()) return false;
 #if defined(STRATA_HIPBLASLT_AVAILABLE)   // try_hipblaslt_bf16_out is compiled only with hipBLASLt (see the guard above)
-    if (try_hipblaslt_bf16_out(hipblaslt_state_, X, W, Y_bf16, T, N, K, stream_)) return true;
+    if (false) return true;  // graft-compat: bf16_out call guard (642d27b6a)
 #endif
     const float alpha = 1.0f, beta = 0.0f;
     if (cublasGemmEx((cublasHandle_t) handle_, CUBLAS_OP_T, CUBLAS_OP_N, (int) N, (int) T, (int) K, &alpha, W,
