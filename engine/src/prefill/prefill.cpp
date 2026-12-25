@@ -4869,6 +4869,10 @@ ColdTrace g_cold;
 bool native_proj(Gemm& gm, const core::WeightRef* w, const uint16_t* X, float* Y, int64_t T, const std::string& name,
                  std::string& err, int64_t ldy = 0, int64_t ldx = 0, const uint16_t* X_bf16 = nullptr) {
     if (!w->native_data) { err = "prefill: " + name + " has no native GGUF blocks (run with --native)"; return false; }
+    static const bool rpdbg = std::getenv("STRATA_RP_DEBUG") != nullptr;   // port debug: which projections take this entry
+    if (rpdbg) { static long n = 0; if (n++ < 30)
+        std::fprintf(stderr, "rp dbg: native_proj %s type %d [N %lld K %lld] T %lld\n", name.c_str(),
+                     (int) w->native_type, (long long) w->ne1, (long long) w->ne0, (long long) T); }
     // STRATA_DENSE_MMQ_SKIP=a,b,...: projections whose name holds one of these stay on the FP16 path under
     // STRATA_DENSE_MMQ=1.  Default attn_k.,attn_v.: the K/V the decode reads, written from int8-rounded activations,
     // cost the MTP drafts' acceptance (32K, IQ3_S: 72.7% -> 69.2%, decode -6%); on FP16 it is back (72.7%) for ~0.4%

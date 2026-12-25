@@ -2092,12 +2092,22 @@ bool Gemm::native_mmq(const uint16_t* X, int type, const void* W, float* Y, int6
         const char* e = std::getenv("STRATA_DENSE_MMQ");
         return e && e[0] == '1';
     }();
+    static const bool rpdbg = std::getenv("STRATA_RP_DEBUG") != nullptr;   // port debug: first calls' bail reasons
+    if (rpdbg) {
+        static long calls = 0;
+        if (calls++ < 10)
+            std::fprintf(stderr, "rp dbg: native_mmq type %d N %lld K %lld enabled %d on %d failed %d built %d\n",
+                         type, (long long) N, (long long) K, (int) enabled, (int) dense_mmq_on_, (int) mmq_failed_,
+                         (int) mmq::built());
+    }
     // gfx906 rp port: the activation image's dtype follows the lane - FP16 bits on the F16 fast lane,
     // BF16 bits on the floor (the old engine's image was always FP16, which is why the vendored
     // f16_to_f32 alone was right there).  Pick the exact converter per mode.
     // (Dense MMQ only runs on the native()/GGUF entry: with the lane on, dense projections take the
     // w16 F16 cache and never reach here.)
     if (!enabled || !dense_mmq_on_ || mmq_failed_ || !mmq::built() || !mmq::fits(type, N)) return false;
+    if (rpdbg) std::fprintf(stderr, "rp dbg:   passed fits; q8inplace %d K%%256 %d\n",
+                            type == 8 ? (int) strata::kernels::native_q8_0_is_inplace(W) : -1, (int) (K % 256));
     // STRATA_Q8_INPLACE=1: the matrix holds packed planes, not the GGUF blocks MMQ reads (dequant_f16 reads the planes)
     if (type == 8 && strata::kernels::native_q8_0_is_inplace(W)) return false;
     // K must be a multiple of 256: llama.cpp's MMQ loads the weights in 256-value K chunks, and the
