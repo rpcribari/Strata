@@ -2092,6 +2092,16 @@ bool Gemm::native_mmq(const uint16_t* X, int type, const void* W, float* Y, int6
         const char* e = std::getenv("STRATA_DENSE_MMQ");
         return e && e[0] == '1';
     }();
+    // gfx906 rp port contract: mmq::f16_to_f32 reads X as FP16 bits - true only on the F16 fast lane
+    // (f16_io_).  With the lane off X holds BF16 bits and the int8 route would read garbage: stay on the
+    // dequant + FP16 path.  (The old stack never hit this because it force-set STRATA_HIP_PROMPT_F16=1.)
+    if (enabled && !f16_io_) {
+        static bool warned = false;
+        if (!warned) { warned = true;
+            std::fprintf(stderr, "prefill gemm: STRATA_DENSE_MMQ needs STRATA_HIP_PROMPT_F16=1 on this build "
+                                 "(the int8 route reads FP16 activations) - dense projections stay on the FP16 path\n"); }
+        return false;
+    }
     if (!enabled || !dense_mmq_on_ || mmq_failed_ || !mmq::built() || !mmq::fits(type, N)) return false;
     // STRATA_Q8_INPLACE=1: the matrix holds packed planes, not the GGUF blocks MMQ reads (dequant_f16 reads the planes)
     if (type == 8 && strata::kernels::native_q8_0_is_inplace(W)) return false;
