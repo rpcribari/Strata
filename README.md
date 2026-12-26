@@ -34,6 +34,19 @@ same machine, same model, same prompts — probe definitions matter:**
 A batch mode exists (`STRATA_DENSE_MMQ_SKIP=` empty): 2165 tok/s peak
 prefill at −16 % decode — for prompt-crunching jobs, not chat.
 
+## Real-world performance
+
+Probes are one thing; this is the dashboard during a live session on
+GOLEM (2026-12-25, 512K context at 45 % fill, Hermes chat traffic —
+prompts of 230–250K tokens, mostly KV-reused):
+
+![Astatine live on GOLEM](https://github.com/rpcribari/StrataVega/releases/download/v0.2.43-astatine/astatine-dashboard-2026-12-25.png)
+
+**Average real-world decode: 80.7 t/s** across the 8 requests in the
+log (range 65.9–92.8 t/s). Lower than the fresh-load probe above —
+deep-context decode at 238K tokens is the honest number; the 143+ t/s
+probe runs near-empty KV.
+
 ## Why this build exists (60-second saga)
 
 The rp/MMQ routes were worth ~+31 % prefill on the old engine, and every
