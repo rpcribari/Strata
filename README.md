@@ -1,4 +1,5 @@
-# THE ASTATINE BUILD — Strata v0.2.43 + rp/MMQ on 4× MI50 (gfx906)
+# STRATAVEGA — THE ASTATINE BUILD
+## Strata v0.2.43 + rp/MMQ on 4× MI50 (gfx906 / Vega 20)
 
 **What this is:** the exact software running GOLEM (Ryan's 4× MI50
 inference box) as of **2026-12-25**, and the instructions to rebuild it
@@ -113,7 +114,7 @@ full docs live on branch `ship1208-gu-lnt` under `docs/tuning/`:
 ## Path B — build from source
 
 ```
-git clone -b port-rp-0243 https://github.com/rpcribari/Strata astatine
+git clone -b port-rp-0243 https://github.com/rpcribari/StrataVega astatine
 cd astatine
 bash build_rp.sh        # dockerized, ccache; ~25 min cold, ~6 min warm
 ```
@@ -246,7 +247,7 @@ Operational, inherited from Iridium and still true:
 
 ---
 
-<sub>This is a hardware fork of [**Strata**](https://github.com/Niko1221/Strata)
+<sub>This is **StrataVega** — the gfx906 hardware fork of [**Strata**](https://github.com/Niko1221/Strata)
 (Niko1221), MIT licensed — upstream is the real project; we teach its
 engine to love eleven-year-old datacenter GPUs. Model weights per
 upstream model cards. Built with the community
