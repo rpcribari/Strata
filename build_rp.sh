@@ -8,11 +8,11 @@ SRC="$(cd "$(dirname "$0")" && pwd)"
 BUILD=build-graft
 exec >>"$SRC/$BUILD.log" 2>&1
 echo "=== graft build start $(date)"
-mkdir -p /home/rpcribari/.ccache-bisect
+mkdir -p ${HOME}/.ccache-bisect
 docker run --rm \
   --cpuset-cpus 16-31,48-63 \
-  -v /home/rpcribari/.ccache-bisect:/home/rpcribari/.ccache-bisect \
-  -e CCACHE_DIR=/home/rpcribari/.ccache-bisect -e CCACHE_MAXSIZE=40G \
+  -v ${HOME}/.ccache-bisect:${HOME}/.ccache-bisect \
+  -e CCACHE_DIR=${HOME}/.ccache-bisect -e CCACHE_MAXSIZE=40G \
   -v "$SRC:$SRC" \
   -w "$SRC" \
   -e ROCM_PATH=/opt/rocm -e HIP_PATH=/opt/rocm \
